@@ -2,8 +2,9 @@
 """
 Student Data Collation Script
 
-This script processes Excel spreadsheets containing mathematics module grade rosters,
-collates student data by level, and outputs separate JSON files for each level.
+This script processes Excel spreadsheets containing mathematics module grade rosters
+from multiple exam periods, collates student data by level, and outputs separate 
+JSON files for each level.
 
 Required libraries: openpyxl, glob
 Install with: pip install openpyxl
@@ -60,31 +61,32 @@ def parse_name(full_name):
         return (surname, first_names)
 
 
-def extract_student_data_from_file(filepath, sheetName='Main'):
+def extract_student_data_from_file(filepath, sheet_name='Main'):
     """
     Extract student data from a single Excel file.
     
     Args:
         filepath (str): Path to the Excel file
+        sheet_name (str): Name of the worksheet to read from
         
     Returns:
         list: List of student records with module data
     """
     try:
-        print(f"Processing: {os.path.basename(filepath)}")
+        print(f"Processing: {os.path.basename(filepath)} [{sheet_name}]")
         
         # Load workbook
         workbook = load_workbook(filepath, data_only=True)
         
-        # Check if Main sheet exists
-        if sheetName not in workbook.sheetnames:
-            print(f"Warning: {sheetName} sheet not found in {filepath}")
+        # Check if sheet exists
+        if sheet_name not in workbook.sheetnames:
+            print(f"Warning: {sheet_name} sheet not found in {filepath}")
             return []
         
-        main_sheet = workbook[sheetName]
+        sheet = workbook[sheet_name]
         
         # Extract module code from A1
-        module_code = main_sheet['A1'].value
+        module_code = sheet['A1'].value
         if not module_code:
             print(f"Warning: No module code found in {filepath}")
             return []
@@ -104,8 +106,8 @@ def extract_student_data_from_file(filepath, sheetName='Main'):
         student_data = []
         
         # Scan column B for student numbers (8-digit numbers starting with 4)
-        for row in range(41, main_sheet.max_row + 1):
-            student_no_cell = main_sheet[f'B{row}']
+        for row in range(41, sheet.max_row + 1):
+            student_no_cell = sheet[f'B{row}']
             if not student_no_cell.value:
                 continue
                 
@@ -115,23 +117,22 @@ def extract_student_data_from_file(filepath, sheetName='Main'):
                 student_no = int(student_no_str)
                 
                 # Get student name from column A
-                name_cell = main_sheet[f'A{row}']
+                name_cell = sheet[f'A{row}']
                 student_name = name_cell.value if name_cell.value else ""
                 student_name = str(student_name).strip()
                 
                 # Get student mark from column C
-                mark_cell = main_sheet[f'C{row}']
+                mark_cell = sheet[f'C{row}']
                 mark_value = mark_cell.value if mark_cell.value else ""
 
-                # Get student mark from column C
-                EBN_cell = main_sheet[f'D{row}']
-                ebn_value = EBN_cell.value if EBN_cell.value else ""
-                
+                # Get student EBN from column D
+                ebn_cell = sheet[f'D{row}']
+                ebn_value = ebn_cell.value if ebn_cell.value else ""
                 
                 # Default values if not found
-                if mark_value is None:
+                if mark_value is None or mark_value == "":
                     mark_value = "??"
-                if ebn_value is None:
+                if ebn_value is None or ebn_value == "":
                     ebn_value = "??"
                 
                 student_record = {
@@ -141,7 +142,8 @@ def extract_student_data_from_file(filepath, sheetName='Main'):
                     'module_code': module_code,
                     'mark': mark_value,
                     'ebn': ebn_value,
-                    'filepath': filepath
+                    'filepath': filepath,
+                    'sheet_name': sheet_name
                 }
                 
                 student_data.append(student_record)
@@ -154,16 +156,26 @@ def extract_student_data_from_file(filepath, sheetName='Main'):
         return []
 
 
-def collate_all_student_data(directory_path, sheetName):
+def process_directory(directory_path, sheet_name='Main', description=""):
     """
-    Collate student data from all Excel files in the directory.
+    Process all Excel files in a single directory.
     
     Args:
         directory_path (str): Directory containing Excel files
+        sheet_name (str): Name of the worksheet to read from
+        description (str): Description for logging purposes
         
     Returns:
-        dict: Dictionary with levels as keys, containing student data
+        list: List of all student records from this directory
     """
+    if not os.path.exists(directory_path):
+        print(f"Warning: Directory '{directory_path}' does not exist")
+        return []
+    
+    print(f"\n=== Processing {description} ===")
+    print(f"Directory: {os.path.abspath(directory_path)}")
+    print(f"Worksheet: {sheet_name}")
+    
     # Find all Excel files
     excel_patterns = [
         os.path.join(directory_path, "*.xlsx"),
@@ -176,16 +188,81 @@ def collate_all_student_data(directory_path, sheetName):
     
     if not excel_files:
         print(f"No Excel files found in {directory_path}")
-        return {}
+        return []
     
-    print(f"Found {len(excel_files)} Excel files to process")
+    print(f"Found {len(excel_files)} Excel files")
     
-    # Collate all student records
+    # Process all files in this directory
     all_records = []
     for filepath in excel_files:
-        records = extract_student_data_from_file(filepath, sheetName)
+        records = extract_student_data_from_file(filepath, sheet_name)
         all_records.extend(records)
     
+    print(f"Extracted {len(all_records)} student records from {description}")
+    return all_records
+
+
+def merge_student_data(main_records, supplementary_records):
+    """
+    Merge main exam data with supplementary exam data.
+    Supplementary data overrides main data where present.
+    
+    Args:
+        main_records (list): Records from main exam periods
+        supplementary_records (list): Records from supplementary exam period
+        
+    Returns:
+        list: Merged records
+    """
+    print(f"\n=== Merging Data ===")
+    print(f"Main records: {len(main_records)}")
+    print(f"Supplementary records: {len(supplementary_records)}")
+    
+    # Create a lookup for main records
+    main_lookup = {}
+    for record in main_records:
+        key = (record['student_no'], record['module_code'])
+        main_lookup[key] = record
+    
+    # Track what gets updated
+    updated_count = 0
+    new_count = 0
+    
+    # Process supplementary records
+    for supp_record in supplementary_records:
+        key = (supp_record['student_no'], supp_record['module_code'])
+        
+        if key in main_lookup:
+            # Update existing record only if supplementary has actual data
+            if supp_record['mark'] != "??" or supp_record['ebn'] != "??":
+                print(f"  Updating: Student {supp_record['student_no']}, Module {supp_record['module_code']}")
+                print(f"    Old: Mark={main_lookup[key]['mark']}, EBN={main_lookup[key]['ebn']}")
+                print(f"    New: Mark={supp_record['mark']}, EBN={supp_record['ebn']}")
+                main_lookup[key] = supp_record
+                updated_count += 1
+        else:
+            # New record not in main data
+            if supp_record['mark'] != "??" or supp_record['ebn'] != "??":
+                print(f"  Adding new: Student {supp_record['student_no']}, Module {supp_record['module_code']}")
+                main_lookup[key] = supp_record
+                new_count += 1
+    
+    print(f"Updated {updated_count} existing records")
+    print(f"Added {new_count} new records")
+    
+    return list(main_lookup.values())
+
+
+def collate_all_student_data(all_records):
+    """
+    Collate student data from all records.
+    
+    Args:
+        all_records (list): All student records
+        
+    Returns:
+        dict: Dictionary with levels as keys, containing student data
+    """
     # Group by level and student
     levels_data = defaultdict(lambda: defaultdict(lambda: {
         'studentno': None,
@@ -237,8 +314,6 @@ def format_level_data(level, level_data):
     # Create final formatted dictionary
     formatted_data = {}
     for _, _, student_no, student_info in students_list:
-        level_key = f"l{level}modules" if level > 1 else "modules"  # For level 1, just use "modules"
-        
         formatted_student = {
             'studentno': student_info['studentno'],
             'name': student_info['name']
@@ -290,22 +365,68 @@ def generate_json_files(levels_data, output_dir="."):
         print(f"Generated {filename}: {student_count} students, {module_count} module records")
 
 
+def get_directories_interactively(include_supplementary=False):
+    """
+    Prompt user for directory locations.
+    
+    Args:
+        include_supplementary (bool): Whether to ask for supplementary directory
+        
+    Returns:
+        tuple: (dir1, dir2, supp_dir) where supp_dir may be None
+    """
+    print("\n=== Directory Setup ===")
+    print("Please provide the locations of the examination directories:")
+    
+    while True:
+        dir1 = input("First exam period directory: ").strip()
+        if os.path.exists(dir1):
+            break
+        print(f"Directory '{dir1}' does not exist. Please try again.")
+    
+    while True:
+        dir2 = input("Second exam period directory: ").strip()
+        if os.path.exists(dir2):
+            break
+        print(f"Directory '{dir2}' does not exist. Please try again.")
+    
+    supp_dir = None
+    if include_supplementary:
+        while True:
+            supp_dir = input("Supplementary exam period directory: ").strip()
+            if os.path.exists(supp_dir):
+                break
+            print(f"Directory '{supp_dir}' does not exist. Please try again.")
+    
+    return dir1, dir2, supp_dir
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Collate student data from Excel files and generate level-specific JSON files",
+        description="Collate student data from Excel files across multiple exam periods",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python collate_students.py                     # Process current directory
-  python collate_students.py -d /path/to/files   # Process specific directory
-  python collate_students.py -o /output/path     # Specify output directory
+  python collate_students.py                                    # Interactive mode
+  python collate_students.py -d1 /exam1 -d2 /exam2             # Specify two directories
+  python collate_students.py -d1 /exam1 -d2 /exam2 --supplementary -ds /supp  # Include supplementary
+  python collate_students.py -o /output/path                    # Specify output directory
         """
     )
     
     parser.add_argument(
-        '-d', '--directory',
-        default='.',
-        help='Directory containing Excel files (default: current directory)'
+        '-d1', '--directory1',
+        help='First exam period directory'
+    )
+    
+    parser.add_argument(
+        '-d2', '--directory2',
+        help='Second exam period directory'
+    )
+    
+    parser.add_argument(
+        '-ds', '--directory-supplementary',
+        help='Supplementary exam period directory'
     )
     
     parser.add_argument(
@@ -316,33 +437,70 @@ Examples:
 
     parser.add_argument(
         '-s', '--supplementary',
-        default='Main',
-        help='directory contains Excel files for the supplementary exam period (default: (False)',
-        action='store_true'
+        action='store_true',
+        help='Include supplementary examination data'
     )
     
     args = parser.parse_args()
     
-    if not os.path.exists(args.directory):
-        print(f"Error: Input directory '{args.directory}' does not exist")
-        exit(1)
+    # Determine directories
+    if args.directory1 and args.directory2:
+        # Use command line arguments
+        dir1 = args.directory1
+        dir2 = args.directory2
+        supp_dir = args.directory_supplementary if args.supplementary else None
+        
+        # Validate directories
+        for desc, path in [("First", dir1), ("Second", dir2)]:
+            if not os.path.exists(path):
+                print(f"Error: {desc} directory '{path}' does not exist")
+                exit(1)
+        
+        if args.supplementary and supp_dir and not os.path.exists(supp_dir):
+            print(f"Error: Supplementary directory '{supp_dir}' does not exist")
+            exit(1)
+        elif args.supplementary and not supp_dir:
+            print("Error: --supplementary specified but no supplementary directory provided (-ds)")
+            exit(1)
+    else:
+        # Interactive mode
+        if args.directory1 or args.directory2:
+            print("Error: Both -d1 and -d2 must be specified, or neither for interactive mode")
+            exit(1)
+        
+        dir1, dir2, supp_dir = get_directories_interactively(args.supplementary)
     
+    # Validate output directory
     if not os.path.exists(args.output):
         print(f"Creating output directory: {args.output}")
         os.makedirs(args.output)
     
-    print(f"Processing Excel files in: {os.path.abspath(args.directory)}")
-    print(f"Output directory: {os.path.abspath(args.output)}")
+    print(f"\nOutput directory: {os.path.abspath(args.output)}")
     
-    # Collate data
-    if args.supplementary:
-        sheetName='Supplementary'
+    # Process directories
+    all_records = []
+    
+    # Process main exam periods
+    records1 = process_directory(dir1, 'Main', "First Exam Period")
+    records2 = process_directory(dir2, 'Main', "Second Exam Period")
+    
+    # Combine main records
+    main_records = records1 + records2
+    
+    # Process supplementary if requested
+    if args.supplementary and supp_dir:
+        supp_records = process_directory(supp_dir, 'Supplementary', "Supplementary Exam Period")
+        all_records = merge_student_data(main_records, supp_records)
     else:
-        sheetName='Main'
-    levels_data = collate_all_student_data(args.directory, sheetName)
+        all_records = main_records
     
-    if levels_data:
+    if all_records:
+        # Collate data
+        print(f"\n=== Final Collation ===")
+        levels_data = collate_all_student_data(all_records)
+        
         # Generate JSON files
+        print(f"\n=== Generating Output Files ===")
         generate_json_files(levels_data, args.output)
         print(f"\nProcessing complete! JSON files generated in {args.output}")
     else:
