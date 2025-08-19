@@ -253,9 +253,37 @@ def merge_student_data(main_records, supplementary_records):
     return list(main_lookup.values())
 
 
+def determine_student_current_level(student_modules):
+    """
+    Determine a student's current level based on the most prevalent module level.
+    
+    Args:
+        student_modules (dict): Dictionary of module_code -> {level, ebn, mark}
+        
+    Returns:
+        int: The student's current level
+    """
+    if not student_modules:
+        return 1  # Default fallback
+    
+    # Count modules by level
+    level_counts = defaultdict(int)
+    for module_info in student_modules.values():
+        level_counts[module_info['level']] += 1
+    
+    # Find the level with the most modules
+    # In case of tie, prefer the higher level (current level)
+    max_count = max(level_counts.values())
+    levels_with_max_count = [level for level, count in level_counts.items() if count == max_count]
+    current_level = max(levels_with_max_count)
+    
+    return current_level
+
+
 def collate_all_student_data(all_records):
     """
-    Collate student data from all records.
+    Collate student data from all records, grouping students by their current level
+    (determined by most prevalent module level) with all their modules included.
     
     Args:
         all_records (list): All student records
@@ -263,29 +291,72 @@ def collate_all_student_data(all_records):
     Returns:
         dict: Dictionary with levels as keys, containing student data
     """
-    # Group by level and student
-    levels_data = defaultdict(lambda: defaultdict(lambda: {
+    print(f"\n=== Collating Student Data ===")
+    
+    # First pass: Group all modules by student
+    students_all_modules = defaultdict(lambda: {
         'studentno': None,
         'name': '',
         'modules': {}
-    }))
+    })
     
     for record in all_records:
-        level = record['level']
         student_no = record['student_no']
         module_code = record['module_code']
+        module_level = record['level']
         
         # Update student info
-        student_data = levels_data[level][student_no]
+        student_data = students_all_modules[student_no]
         student_data['studentno'] = student_no
         if record['name']:  # Only update name if we have one
             student_data['name'] = record['name']
         
-        # Add module data
+        # Add module data with level information
         student_data['modules'][module_code] = {
             'EBN': record['ebn'],
-            'MARK': record['mark']
+            'MARK': record['mark'],
+            'level': module_level
         }
+    
+    # Second pass: Determine each student's current level and organize by level
+    levels_data = defaultdict(dict)
+    
+    for student_no, student_info in students_all_modules.items():
+        # Determine current level based on module distribution
+        current_level = determine_student_current_level(student_info['modules'])
+        
+        # Prepare modules organized by level for this student
+        modules_by_level = defaultdict(dict)
+        for module_code, module_data in student_info['modules'].items():
+            module_level = module_data['level']
+            modules_by_level[module_level][module_code] = {
+                'EBN': module_data['EBN'],
+                'MARK': module_data['MARK']
+            }
+        
+        # Create student record for their current level
+        student_record = {
+            'studentno': student_info['studentno'],
+            'name': student_info['name']
+        }
+        
+        # Add all their modules organized by level
+        for level in sorted(modules_by_level.keys()):
+            if level == 1:
+                student_record['modules'] = modules_by_level[level]
+            else:
+                student_record[f'l{level}modules'] = modules_by_level[level]
+        
+        # Place student in their current level's data
+        levels_data[current_level][student_no] = student_record
+        
+        # Log the student's level determination
+        module_counts = defaultdict(int)
+        for module_data in student_info['modules'].values():
+            module_counts[module_data['level']] += 1
+        
+        module_summary = ", ".join([f"L{level}: {count}" for level, count in sorted(module_counts.items())])
+        print(f"  Student {student_no} ({student_info['name']}): {module_summary} → Current Level: {current_level}")
     
     return levels_data
 
@@ -293,10 +364,11 @@ def collate_all_student_data(all_records):
 def format_level_data(level, level_data):
     """
     Format level data for JSON output, sorted by surname.
+    Students in this level will have all their modules (from all levels) included.
     
     Args:
-        level (int): which level (1,2,3,4)
-        level_data (dict): Raw level data
+        level (int): Current level being processed
+        level_data (dict): Raw level data for students at this level
         
     Returns:
         dict: Formatted data ready for JSON output
@@ -314,18 +386,9 @@ def format_level_data(level, level_data):
     # Create final formatted dictionary
     formatted_data = {}
     for _, _, student_no, student_info in students_list:
-        formatted_student = {
-            'studentno': student_info['studentno'],
-            'name': student_info['name']
-        }
-        
-        # Add the modules for this level
-        if level == 1:
-            formatted_student['modules'] = student_info['modules']
-        else:
-            formatted_student[f'l{level}modules'] = student_info['modules']
-        
-        formatted_data[str(student_no)] = formatted_student
+        # Student info is already properly formatted with all their modules
+        # organized by level (modules, l2modules, l3modules, etc.)
+        formatted_data[str(student_no)] = student_info
     
     return formatted_data
 
@@ -333,14 +396,17 @@ def format_level_data(level, level_data):
 def generate_json_files(levels_data, output_dir="."):
     """
     Generate separate JSON files for each level.
+    Each file contains students at that current level with ALL their modules.
     
     Args:
-        levels_data (dict): Collated data by level
+        levels_data (dict): Collated data by current level
         output_dir (str): Output directory for JSON files
     """
     if not levels_data:
         print("No data to output")
         return
+    
+    print(f"\n=== Generating JSON Files ===")
     
     for level, level_data in levels_data.items():
         if not level_data:
@@ -359,10 +425,31 @@ def generate_json_files(levels_data, output_dir="."):
             json.dump(formatted_data, f, indent=3, ensure_ascii=False)
         
         student_count = len(formatted_data)
-        module_count = sum(len(student['modules'] if 'modules' in student else student.get(f'l{level}modules', {})) 
-                          for student in formatted_data.values())
         
-        print(f"Generated {filename}: {student_count} students, {module_count} module records")
+        # Count total modules across all levels for these students
+        total_modules = 0
+        level_module_counts = defaultdict(int)
+        
+        for student in formatted_data.values():
+            # Count modules by level
+            if 'modules' in student:
+                level_module_counts[1] += len(student['modules'])
+                total_modules += len(student['modules'])
+            
+            for key in student.keys():
+                if key.startswith('l') and key.endswith('modules'):
+                    module_level = int(key[1:-7])  # Extract level number
+                    level_module_counts[module_level] += len(student[key])
+                    total_modules += len(student[key])
+        
+        # Create summary of module distribution
+        module_summary = ", ".join([f"L{lvl}: {count}" for lvl, count in sorted(level_module_counts.items())])
+        
+        print(f"Generated {filename}: {student_count} students, {total_modules} total modules ({module_summary})")
+    
+    print(f"\nAll JSON files generated in {output_dir}")
+    print("\nNote: Students are grouped by their current level (based on most prevalent module level)")
+    print("      but each student's record includes ALL their modules from all levels.")
 
 
 def get_directories_interactively(include_supplementary=False):
