@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smp_exams"
+version = "0.1.0"
+description = "QUB School of Mathematics & Physics exam-board processing helpers"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "SMP exam-board team" },
+]
+dependencies = [
+    "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+plots = [
+    "matplotlib>=3.5",
+    "numpy>=1.22",
+]
+
+[tool.setuptools.packages.find]
+include = ["smp_exams*"]
+exclude = ["external*", "rosters*", "supp*", "tmp*"]
