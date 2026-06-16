@@ -13,13 +13,19 @@ authors = [
 ]
 dependencies = [
     "openpyxl>=3.1",
-]
-
-[project.optional-dependencies]
-plots = [
+    # matplotlib + numpy are required for `gender_analysis` only, but
+    # keeping them in the main dependency list means a single
+    # `pip install -e .` produces a working installation of all four
+    # console scripts without further setup.
     "matplotlib>=3.5",
     "numpy>=1.22",
 ]
+
+[project.scripts]
+populate_qsis   = "smp_exams.cli.populate_qsis:main"
+level_summary   = "smp_exams.cli.level_summary:main"
+level_overview  = "smp_exams.cli.level_overview:main"
+gender_analysis = "smp_exams.cli.gender_analysis:main"
 
 [tool.setuptools.packages.find]
 include = ["smp_exams*"]

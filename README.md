@@ -17,18 +17,25 @@ rosters into:
 
 ```
 ./
-  populate_qsis.py        # Step 1: fill the qsis_report with mark data
-  level_summary.py        # Step 2: append L#_summary sheets
-  level_overview.py       # Step 3: build the per-level overview workbooks
-  gender_analysis.py      # Step 4: produce the gender-breakdown PDF
-  smp_exams/              # shared library used by all four scripts
+  smp_exams/              # installable Python package
     __init__.py
     qsis.py               # QSIS column constants + mark extraction
     pathways.py           # programme / placement / subject filter logic
     degree.py             # classification + predominance + progression
     modules.py            # 'L<N> modules' summary-cell format
     summary_io.py         # readers for summary + admit-term workbooks
+    external.py           # external-summary spreadsheet reader
     xlsx.py               # shared workbook write helpers
+    cli/                  # the four CLI entry points
+      __init__.py
+      populate_qsis.py
+      level_summary.py
+      level_overview.py
+      gender_analysis.py
+  populate_qsis.py        # 1-line shim -> smp_exams.cli.populate_qsis:main
+  level_summary.py        # 1-line shim -> smp_exams.cli.level_summary:main
+  level_overview.py       # 1-line shim -> smp_exams.cli.level_overview:main
+  gender_analysis.py      # 1-line shim -> smp_exams.cli.gender_analysis:main
   README.md
   pyproject.toml
 ```
@@ -40,34 +47,53 @@ Inputs that the scripts expect (you supply these):
   schools (e.g. `external/`)
 * optionally a separate directory holding supplementary (resit) rosters
 
-## Dependencies
+## Dependencies + installation
 
-Tested against Python 3.10+. The runtime requirements are:
+Tested against Python 3.10+. The pipeline depends on `openpyxl`,
+`matplotlib` and `numpy` (all declared in `pyproject.toml`).
 
-* `openpyxl`
-* `matplotlib` and `numpy` (only the gender-analysis script needs these)
+### Recommended: pip install
 
-Install in a virtualenv:
-
-```
-pip install openpyxl matplotlib numpy
-```
-
-Or, if you'd like to install the helper library as an editable package,
-from this directory:
+From this directory:
 
 ```
 pip install -e .
 ```
 
-The four top-level scripts can be run directly from this directory and
-do not need the package to be installed (they import `smp_exams.*` and
-Python will find it via the current working directory).
+That installs all dependencies and puts four console scripts on your
+PATH:
+
+```
+populate_qsis    -q qsis_report.xlsx -d rosters
+level_summary    -q qsis_report_filled.xlsx
+level_overview   -q qsis_report_with_summary.xlsx -r rosters
+gender_analysis  -q qsis_report_with_summary.xlsx
+```
+
+(Drop the `-e` for a non-editable install.)
+
+### Alternative: run scripts directly
+
+The four top-level `.py` files are one-line shims that import the
+matching CLI module, so you can run them without `pip install` as
+long as the dependencies are present and the working directory is
+the project root:
+
+```
+pip install openpyxl matplotlib numpy
+python populate_qsis.py -q qsis_report.xlsx -d rosters
+```
+
+`python -m smp_exams.cli.populate_qsis ...` also works for any of the
+four CLI modules.
 
 ## Workflow
 
 A typical run looks like this. Substitute your own filenames for the
-inputs; the outputs use the defaults shown.
+inputs; the outputs use the defaults shown. The examples below assume
+`pip install -e .` has been run so the console scripts are on PATH;
+replace `populate_qsis` etc. with `python populate_qsis.py` if you
+prefer the shim form.
 
 ### 1. Populate QSIS
 
@@ -75,8 +101,8 @@ Fill in the gaps in the QSIS export using per-module roster files plus
 any external-summary workbooks supplied by other schools.
 
 ```
-python populate_qsis.py -q qsis_report.xlsx -d rosters -ds supp \
-                        -x external -o qsis_report_filled.xlsx
+populate_qsis -q qsis_report.xlsx -d rosters -ds supp \
+              -x external -o qsis_report_filled.xlsx
 ```
 
 * `-q` is the input QSIS file.
@@ -98,9 +124,9 @@ Mark cell is set to `NA`.
 Add `L1_summary` … `L4_summary` to the filled QSIS workbook.
 
 ```
-python level_summary.py -q qsis_report_filled.xlsx \
-                        -x external \
-                        -o qsis_report_with_summary.xlsx
+level_summary -q qsis_report_filled.xlsx \
+              -x external \
+              -o qsis_report_with_summary.xlsx
 ```
 
 * `-q` is the filled QSIS workbook from Step 1.
@@ -125,15 +151,15 @@ terminal-BSc programmes (Maths + French/Spanish/Finance) show
 Reproduce the manually compiled Level N Overview tables.
 
 ```
-python level_overview.py -q qsis_report_with_summary.xlsx -r rosters
+level_overview -q qsis_report_with_summary.xlsx -r rosters
 ```
 
 By default this produces `level1_overview.xlsx`, `level2_overview.xlsx`
 and `level3_overview.xlsx` in one go. To produce a single level:
 
 ```
-python level_overview.py -q qsis_report_with_summary.xlsx -r rosters \
-                         -l 2 -o l2_report.xlsx
+level_overview -q qsis_report_with_summary.xlsx -r rosters \
+               -l 2 -o l2_report.xlsx
 ```
 
 (`-o` is only valid in single-level mode.)
@@ -161,8 +187,8 @@ weighted average to clear 55.
 ### 4. Gender-breakdown PDF
 
 ```
-python gender_analysis.py -q qsis_report_with_summary.xlsx \
-                          -o gender_breakdown.pdf
+gender_analysis -q qsis_report_with_summary.xlsx \
+                -o gender_breakdown.pdf
 ```
 
 Produces a 5-page PDF: L1/L2/L3 progression by gender and L3/L4
@@ -193,7 +219,7 @@ Most of the rule logic lives in `smp_exams/`. A few common changes:
   `EARLY_BSC_THRESHOLD`, `MIN_CURRENT_LEVEL_CATS`,
   `MAX_FAILED_CATS_TOTAL`, `MIN_FINAL_MARK_L3_TO_L4`.
 * **Transfer eligibility (L2/L3)** —
-  `level_overview.py::TRANSFER_AVG_THRESHOLD` and
+  `smp_exams/cli/level_overview.py::TRANSFER_AVG_THRESHOLD` and
   `TRANSFER_WEIGHTS`.
 
 ## Notes
