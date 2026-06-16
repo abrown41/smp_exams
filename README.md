@@ -16,7 +16,7 @@ rosters into:
 ## Layout
 
 ```
-exams/
+./
   populate_qsis.py        # Step 1: fill the qsis_report with mark data
   level_summary.py        # Step 2: append L#_summary sheets
   level_overview.py       # Step 3: build the per-level overview workbooks
