@@ -360,6 +360,46 @@ def is_resit_candidate(sid_modules, current_term=None):
     return False
 
 
+def unresolved_fail_modules(sid_modules):
+    """Return the list of (SUBJECT, CATALOG) tuples for modules where
+    the student has at least one F / ABS* MarkResult and no row for
+    the same module has 'P' or 'PH' in either MarkResult or
+    ResitResult -- i.e. the module is still not completed.
+
+    This is the per-module projection of the broader
+    is_resit_candidate rule and is used by the resit-components
+    report to drive the "which components may be resat" output."""
+    from collections import defaultdict
+
+    def _upper(v):
+        return str(v or '').strip().upper()
+
+    by_module = defaultdict(list)
+    for m in sid_modules:
+        subj = m.get('subject')
+        cat  = m.get('catalog')
+        if subj is None or cat is None:
+            continue
+        key = (str(subj).strip().upper(), str(cat).strip())
+        by_module[key].append(m)
+
+    out = []
+    for key, rows in by_module.items():
+        triggered = False
+        passed = False
+        for m in rows:
+            mr = _upper(m.get('markresult'))
+            rr = _upper(m.get('resitresult'))
+            if mr == 'F' or mr.startswith(ABSENT_RESULT_PREFIX):
+                triggered = True
+            if mr in ('P', 'PH') or rr in ('P', 'PH'):
+                passed = True
+        if triggered and not passed:
+            out.append(key)
+    out.sort()
+    return out
+
+
 def abs_code_from_row(mod):
     """If a module row has no numeric mark in either the Mark or
     Resit column but carries an 'absent' exam-board note (MarkResult

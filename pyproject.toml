@@ -22,10 +22,11 @@ dependencies = [
 ]
 
 [project.scripts]
-populate_qsis   = "smp_exams.cli.populate_qsis:main"
-level_summary   = "smp_exams.cli.level_summary:main"
-level_overview  = "smp_exams.cli.level_overview:main"
-gender_analysis = "smp_exams.cli.gender_analysis:main"
+populate_qsis    = "smp_exams.cli.populate_qsis:main"
+level_summary    = "smp_exams.cli.level_summary:main"
+level_overview   = "smp_exams.cli.level_overview:main"
+gender_analysis  = "smp_exams.cli.gender_analysis:main"
+resit_components = "smp_exams.cli.resit_components:main"
 
 [tool.setuptools.packages.find]
 include = ["smp_exams*"]

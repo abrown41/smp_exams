@@ -198,6 +198,18 @@ and a side panel showing the cohort gender-split pie + a small
 averages block (level average for the progression pages, degree
 mark for the classification pages, restricted to graduates).
 
+### 5. Resit summary 
+
+```
+resit_components -q june_complete_filled.xlsx \
+                    -r rosters --source main \
+                    -o resits.xlsx
+```
+
+Produce a 4-tab xlsx with a breakdown of every component a student has taken in
+an incomplete module, with information about whether they can retake that component
+and whether the component mark will be capped. 
+
 ## Customising the rules
 
 Most of the rule logic lives in `smp_exams/`. A few common changes:
