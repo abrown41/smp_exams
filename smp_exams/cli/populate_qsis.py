@@ -167,6 +167,7 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
         'rows_seen': 0, 'mark_filled': 0, 'mark_not_in_main': 0,
         'mark_already_set': 0, 'resit_filled': 0,
         'resit_not_in_supp': 0, 'resit_already_set': 0,
+        'resit_filled_after_fail': 0,
         'rows_no_module': 0,
     }
 
@@ -198,10 +199,14 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
             module_code = f"{str(subject).strip()}{str(catalog).strip()}"
             stats['rows_seen'] += 1
 
-            mark_cell       = ws.cell(row=row, column=QSIS_COL_MARK)
-            markresult_cell = ws.cell(row=row, column=QSIS_COL_MARKRESULT)
+            mark_cell        = ws.cell(row=row, column=QSIS_COL_MARK)
+            markresult_cell  = ws.cell(row=row, column=QSIS_COL_MARKRESULT)
+            resit_cell       = ws.cell(row=row, column=QSIS_COL_RESIT)
+            resitresult_cell = ws.cell(row=row, column=QSIS_COL_RESITRESULT)
+            key = (sid, module_code)
+
+            # --- Main Mark/MarkResult fill ---
             if is_empty(mark_cell.value) and is_empty(markresult_cell.value):
-                key = (sid, module_code)
                 if key in main_data:
                     mk, ebn = main_data[key]
                     mark_cell.value = coerce_mark(mk)
@@ -212,11 +217,40 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
                     stats['mark_not_in_main'] += 1
             else:
                 stats['mark_already_set'] += 1
+                # Special case: the existing MarkResult is a
+                # non-pass main-sitting outcome ('F' or an 'ABS'
+                # absent note) and main_data now carries a real
+                # mark for this (student, module). That mark is
+                # semantically a resit result -- the main sitting
+                # didn't yield a pass and this is what came back
+                # next -- so fill Resit/ResitResult if they're
+                # still empty. The original MarkResult is left
+                # intact as the audit trail of the main sitting.
+                existing_mr = str(markresult_cell.value or '').strip().upper()
+                new_from_main = main_data.get(key)
+                needs_resit = (existing_mr == 'F'
+                               or existing_mr.startswith('ABS'))
+                if (needs_resit
+                        and new_from_main is not None
+                        and is_empty(resit_cell.value)
+                        and is_empty(resitresult_cell.value)):
+                    new_mk, new_ebn = new_from_main
+                    # Only promote if the incoming mark is
+                    # substantive (numeric, or a code like P/PH/F).
+                    # An incoming ABS shouldn't be reshuffled here.
+                    is_numeric = isinstance(new_mk, (int, float)) \
+                        and not isinstance(new_mk, bool)
+                    ebn_up = str(new_ebn or '').strip().upper()
+                    incoming_is_abs = ebn_up.startswith('ABS')
+                    if (is_numeric or ebn_up in ('P', 'PH', 'F')) \
+                            and not incoming_is_abs:
+                        resit_cell.value = coerce_mark(new_mk)
+                        resitresult_cell.value = new_ebn
+                        stats['resit_filled_after_fail'] += 1
+                        sheet_filled_resit += 1
 
-            resit_cell       = ws.cell(row=row, column=QSIS_COL_RESIT)
-            resitresult_cell = ws.cell(row=row, column=QSIS_COL_RESITRESULT)
+            # --- Supplementary Resit/ResitResult fill ---
             if is_empty(resit_cell.value) and is_empty(resitresult_cell.value):
-                key = (sid, module_code)
                 if key in supp_data:
                     mk, ebn = supp_data[key]
                     resit_cell.value = coerce_mark(mk)
@@ -233,8 +267,8 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
 
     print(f"\n=== Overall statistics ===")
     for k in ('rows_seen', 'mark_filled', 'mark_already_set',
-              'mark_not_in_main', 'resit_filled', 'resit_already_set',
-              'resit_not_in_supp', 'rows_no_module'):
+              'mark_not_in_main', 'resit_filled', 'resit_filled_after_fail',
+              'resit_already_set', 'resit_not_in_supp', 'rows_no_module'):
         print(f"  {k:22s}: {stats[k]}")
 
     print(f"\n=== Saving to: {output_path} ===")

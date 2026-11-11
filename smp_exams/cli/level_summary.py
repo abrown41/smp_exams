@@ -19,6 +19,7 @@ from ..qsis import (
     LEVEL_SHEETS, TOTAL_LEVEL_UNITS,
     collect_sheet_data, determine_module_mark,
     extract_display_mark, abs_code_from_row,
+    is_resit_candidate,
 )
 from ..pathways import (
     allowed_subjects_for_student, excluded_modules_for_student,
@@ -36,6 +37,7 @@ from ..xlsx import (
     HEADER_FONT, HEADER_FILL, FLAG_N_FILL, CENTRE, WRAP_TOP,
 )
 from ..external import read_all_external_summaries
+from ..summary_io import read_current_term
 
 
 # ----------------------------------------------------------------------
@@ -411,6 +413,15 @@ Examples:
                         metavar='NAME',
                         help="Sheet name to read from each -x file "
                              "(default: 'Summary').")
+    parser.add_argument('--resits-only', action='store_true',
+                        help="Restrict the L#_summary sheets to students "
+                             "whose input MarkResult was 'F' or begins "
+                             "with 'ABS' on at least one module -- i.e. "
+                             "the resit cohort. Use this after merging "
+                             "resit-period data (via populate_qsis -ds) "
+                             "so the summary + downstream reports show "
+                             "only students who were participating in "
+                             "the resits.")
     args = parser.parse_args()
 
     if not os.path.exists(args.qsis_file):
@@ -436,6 +447,22 @@ Examples:
         per_sheet[sn] = collect_sheet_data(ws, sheet_level)
         print(f"    {len(per_sheet[sn][0])} unique students")
     wb_ro.close()
+
+    if args.resits_only:
+        current_term = read_current_term(args.qsis_file)
+        print(f"  Resits-only filter: current term = {current_term}")
+        total_before = sum(len(s[0]) for s in per_sheet.values())
+        filtered = {}
+        for sn, (students, info, modules) in per_sheet.items():
+            keep = [sid for sid in students
+                    if is_resit_candidate(modules[sid], current_term)]
+            filtered[sn] = (keep, info, modules)
+            print(f"  Resits-only filter: {sn} kept "
+                  f"{len(keep)} of {len(students)} students")
+        per_sheet = filtered
+        total_after = sum(len(s[0]) for s in per_sheet.values())
+        print(f"  Resits-only filter: kept {total_after} of "
+              f"{total_before} students overall")
 
     extras_by_level = {1: defaultdict(list), 2: defaultdict(list),
                        3: defaultdict(list), 4: defaultdict(list)}
