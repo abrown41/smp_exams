@@ -23,6 +23,7 @@ COL_LAST        = 1
 COL_FIRST       = 2
 COL_ID          = 3
 COL_GENDER      = 4
+COL_TERM        = 5   # per-row academic term (e.g. '2251')
 COL_STRT_LEVEL  = 6
 COL_SUBJECT     = 7
 COL_CATALOG     = 8
@@ -289,6 +290,116 @@ def extract_display_mark(mark_raw, markresult, resit_raw, resitresult,
     return avg_mark
 
 
+def is_resit_candidate(sid_modules, current_term=None):
+    """True iff the student is participating in the resits this
+    academic term.
+
+    The check is per-module. A module qualifies as a 'current-term
+    resit' if either of these applies:
+
+      * the student has at least one row for that module dated to
+        <current_term> whose MarkResult is 'F' or begins with 'ABS'
+        -- i.e. they failed / were absent from the main sitting
+        this year and are therefore booked into (or have already
+        sat) the resit;
+
+      * they had an F/ABS on the module in an earlier year that has
+        never been resolved -- no row for that module has 'P' or
+        'PH' in MarkResult OR ResitResult. Old unresolved fails
+        still need clearing.
+
+    A module whose old F/ABS was cleared by a pass in ANY earlier
+    row (via a previous-year resit or a later fresh attempt) is
+    NOT counted -- that student's participation in the older
+    module is over.
+
+    If <current_term> is None, the term check is skipped and the
+    function falls back to the "any unresolved historical fail"
+    rule alone.
+
+    Used by the level_summary --resits-only filter to restrict the
+    L#_summary sheets to the true resit cohort for this session."""
+    from collections import defaultdict
+
+    def _upper(v):
+        return str(v or '').strip().upper()
+
+    ct = str(current_term).strip() if current_term is not None else None
+
+    by_module = defaultdict(list)
+    for m in sid_modules:
+        subj = m.get('subject')
+        cat  = m.get('catalog')
+        if subj is None or cat is None:
+            continue
+        key = (str(subj).strip().upper(), str(cat).strip())
+        by_module[key].append(m)
+
+    for rows in by_module.values():
+        triggered_this_term = False
+        triggered_ever      = False
+        passed              = False
+        for m in rows:
+            mr = _upper(m.get('markresult'))
+            rr = _upper(m.get('resitresult'))
+            term = str(m.get('term') or '').strip()
+            is_trigger = mr == 'F' or mr.startswith(ABSENT_RESULT_PREFIX)
+            if is_trigger:
+                triggered_ever = True
+                if ct is not None and term == ct:
+                    triggered_this_term = True
+            if mr in ('P', 'PH') or rr in ('P', 'PH'):
+                passed = True
+        # Current-term fail/absence is always a resit case,
+        # regardless of whether the resit has already been passed.
+        if triggered_this_term:
+            return True
+        # Old fails still count as resit cases if never resolved.
+        if triggered_ever and not passed:
+            return True
+    return False
+
+
+def unresolved_fail_modules(sid_modules):
+    """Return the list of (SUBJECT, CATALOG) tuples for modules where
+    the student has at least one F / ABS* MarkResult and no row for
+    the same module has 'P' or 'PH' in either MarkResult or
+    ResitResult -- i.e. the module is still not completed.
+
+    This is the per-module projection of the broader
+    is_resit_candidate rule and is used by the resit-components
+    report to drive the "which components may be resat" output."""
+    from collections import defaultdict
+
+    def _upper(v):
+        return str(v or '').strip().upper()
+
+    by_module = defaultdict(list)
+    for m in sid_modules:
+        subj = m.get('subject')
+        cat  = m.get('catalog')
+        if subj is None or cat is None:
+            continue
+        key = (str(subj).strip().upper(), str(cat).strip())
+        by_module[key].append(m)
+
+    out = []
+    for key, rows in by_module.items():
+        triggered = False
+        passed = False
+        for m in rows:
+            mr = _upper(m.get('markresult'))
+            rr = _upper(m.get('resitresult'))
+            if mr == 'F' or mr.startswith(ABSENT_RESULT_PREFIX):
+                triggered = True
+            if mr in ('P', 'PH') or rr in ('P', 'PH'):
+                passed = True
+        if triggered and not passed:
+            out.append(key)
+    out.sort()
+    return out
+
+
 def abs_code_from_row(mod):
     """If a module row has no numeric mark in either the Mark or
     Resit column but carries an 'absent' exam-board note (MarkResult
@@ -403,6 +514,8 @@ def collect_sheet_data(ws, sheet_level):
             'level':       resolve_module_level(catalog, sheet_level,
                                                 strt_level_val),
             'strt_level':  strt_level_val,
+            'term':        row[COL_TERM - 1]
+                           if len(row) >= COL_TERM else None,
             'unit_taken':  to_unit_number(
                 row[COL_UNIT_TAKEN - 1] if len(row) >= COL_UNIT_TAKEN else None),
             'mark_raw':    row[COL_MARK - 1]

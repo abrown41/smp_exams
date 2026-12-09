@@ -25,9 +25,18 @@ constants):
 External marks become Mark/MarkResult pairs with a synthesised EBN:
 'P' when the numeric mark >= EXT_SUMMARY_PASS_MIN, 'F' below.
 Non-numeric strings ('P', 'NA', etc.) are written verbatim into
-Mark with a blank EBN. Cells whose value begins with 'ABS'
-(case-insensitive) are recognised as exam-board absent notes: the
-original string is written into MarkResult and Mark is set to 'NA'.
+Mark with a blank EBN.
+
+Two cell-format overrides are recognised:
+
+  * Cells whose value begins with 'ABS' (case-insensitive) are
+    treated as exam-board absent notes -- the original string is
+    written into MarkResult and Mark is set to 'NA'.
+  * Cells matching NUMERIC_WITH_EBN_RE (e.g. '48PH') are split
+    into (numeric_mark, ebn_code). This lets the external
+    spreadsheet override the synthesised EBN for cases like Pass at
+    Honours: '48PH' becomes (48, 'PH') and populate_qsis routes it
+    into the correct Mark/MarkResult or Resit/ResitResult pair.
 """
 
 import os
@@ -48,6 +57,17 @@ EXT_SUMMARY_MODULE_RE      = re.compile(r'^[A-Z]{3,4}\d{3,4}$')
 EXT_SUMMARY_ABSENT_PREFIX  = 'ABS'
 EXT_SUMMARY_ABSENT_MARK_PLACEHOLDER = 'NA'
 EXT_SUMMARY_PASS_MIN       = 40
+
+# A cell may carry its own exam-board note by suffixing the mark with
+# the result code, e.g. '48PH' (Pass at Honours), '38P', '32F'. When
+# we see this pattern the numeric part goes into the mark cell and
+# the letter suffix into the EBN cell verbatim -- no synthesised
+# P/F. Downstream populate_qsis then routes the pair into the
+# right column pair (Mark/MarkResult on a fresh row, or
+# Resit/ResitResult when the row already carries an ABS main-sitting
+# result via the ABS-shadow rule).
+NUMERIC_WITH_EBN_RE = re.compile(
+    r'^\s*(-?\d+(?:\.\d+)?)\s*([A-Za-z]+)\s*$')
 
 
 def _derive_ext_ebn(mark):
@@ -131,13 +151,28 @@ def read_external_summary(filepath, sheet_name=EXT_SUMMARY_SHEET_DEFAULT):
             mark_val = row[col_idx]
             if is_empty(mark_val):
                 continue
-            if (isinstance(mark_val, str)
-                    and mark_val.strip().upper().startswith(
-                        EXT_SUMMARY_ABSENT_PREFIX)):
-                data[(sid, mod_code)] = (
-                    EXT_SUMMARY_ABSENT_MARK_PLACEHOLDER,
-                    mark_val.strip())
-                continue
+            if isinstance(mark_val, str):
+                stripped = mark_val.strip()
+                if stripped.upper().startswith(EXT_SUMMARY_ABSENT_PREFIX):
+                    # ABS-style absent note.
+                    data[(sid, mod_code)] = (
+                        EXT_SUMMARY_ABSENT_MARK_PLACEHOLDER,
+                        stripped)
+                    continue
+                m = NUMERIC_WITH_EBN_RE.match(stripped)
+                if m:
+                    # e.g. '48PH' -> (48, 'PH'). Use the letter
+                    # suffix as the explicit EBN instead of
+                    # synthesising one.
+                    num_str, ebn_str = m.group(1), m.group(2)
+                    try:
+                        num = float(num_str)
+                        if num == int(num):
+                            num = int(num)
+                    except ValueError:
+                        num = num_str
+                    data[(sid, mod_code)] = (num, ebn_str)
+                    continue
             ebn = _derive_ext_ebn(mark_val)
             data[(sid, mod_code)] = (mark_val, ebn)
 
