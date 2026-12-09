@@ -20,8 +20,10 @@ regression safety when a rule is refactored.
    and committed to the repo. Live xlsx files are in `.gitignore`.
 2. **Fixtures must look like real inputs but contain made-up IDs
    and names.** Use obviously-fake surnames (`Alpha`, `Bravo`,
-   ...) and SIDs in the `99999xxx` range so there's zero chance of
-   confusion with real students.
+   ...) and SIDs in the `49999xxx` range. SIDs must start with `4`
+   and be 8 digits, or `collect_sheet_data` silently skips the row
+   (see `smp_exams/qsis.py::VALID_SID_RE`). Overlap with real SIDs
+   doesn't matter: fixtures never touch live data.
 3. **Each rule gets a positive and a negative case.** For every
    domain rule in CLAUDE.md > "Domain rules worth remembering",
    write one test that proves the rule fires and one that proves
