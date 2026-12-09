@@ -12,6 +12,9 @@ rosters into:
    Transfer Recommendations).
 4. A PDF of gender-breakdown histograms with cohort gender-split pies and
    per-bucket averages.
+5. A per-component resit-eligibility report: for every student with an
+   unresolved F / ABS module, whether each component can be retaken and
+   whether the retake will be capped.
 
 ## Layout
 
@@ -19,23 +22,26 @@ rosters into:
 ./
   smp_exams/              # installable Python package
     __init__.py
-    qsis.py               # QSIS column constants + mark extraction
+    qsis.py               # QSIS column constants, mark extraction, resit-candidate helpers
+    roster.py             # per-module roster reader + component classifier
     pathways.py           # programme / placement / subject filter logic
     degree.py             # classification + predominance + progression
     modules.py            # 'L<N> modules' summary-cell format
     summary_io.py         # readers for summary + admit-term workbooks
     external.py           # external-summary spreadsheet reader
     xlsx.py               # shared workbook write helpers
-    cli/                  # the four CLI entry points
+    cli/                  # the five CLI entry points
       __init__.py
       populate_qsis.py
       level_summary.py
       level_overview.py
       gender_analysis.py
+      resit_components.py
   populate_qsis.py        # 1-line shim -> smp_exams.cli.populate_qsis:main
   level_summary.py        # 1-line shim -> smp_exams.cli.level_summary:main
   level_overview.py       # 1-line shim -> smp_exams.cli.level_overview:main
   gender_analysis.py      # 1-line shim -> smp_exams.cli.gender_analysis:main
+  resit_components.py     # 1-line shim -> smp_exams.cli.resit_components:main
   README.md
   pyproject.toml
 ```
@@ -60,7 +66,7 @@ From this directory:
 pip install -e .
 ```
 
-That installs all dependencies and puts four console scripts on your
+That installs all dependencies and puts five console scripts on your
 PATH:
 
 ```
@@ -68,13 +74,14 @@ populate_qsis    -q qsis_report.xlsx -d rosters
 level_summary    -q qsis_report_filled.xlsx
 level_overview   -q qsis_report_with_summary.xlsx -r rosters
 gender_analysis  -q qsis_report_with_summary.xlsx
+resit_components -q qsis_report_filled.xlsx -r rosters
 ```
 
 (Drop the `-e` for a non-editable install.)
 
 ### Alternative: run scripts directly
 
-The four top-level `.py` files are one-line shims that import the
+The five top-level `.py` files are one-line shims that import the
 matching CLI module, so you can run them without `pip install` as
 long as the dependencies are present and the working directory is
 the project root:
@@ -85,7 +92,7 @@ python populate_qsis.py -q qsis_report.xlsx -d rosters
 ```
 
 `python -m smp_exams.cli.populate_qsis ...` also works for any of the
-four CLI modules.
+five CLI modules.
 
 ## Workflow
 
@@ -198,17 +205,37 @@ and a side panel showing the cohort gender-split pie + a small
 averages block (level average for the progression pages, degree
 mark for the classification pages, restricted to graduates).
 
-### 5. Resit summary 
+### 5. Resit-component report
 
 ```
-resit_components -q june_complete_filled.xlsx \
-                    -r rosters --source main \
-                    -o resits.xlsx
+resit_components -q qsis_report_filled.xlsx -r rosters \
+                 --source main -o resits.xlsx
 ```
 
-Produce a 4-tab xlsx with a breakdown of every component a student has taken in
-an incomplete module, with information about whether they can retake that component
-and whether the component mark will be capped. 
+* `-q` is the filled QSIS workbook from Step 1. It decides which
+  students have unresolved (F / ABS) modules.
+* `-r` is the directory of per-module rosters.
+* `--source` is `main` (default) or `supplementary`: which roster sheet
+  (`Main` or `Supplementary`) supplies the `Mark` column.
+* `-o` is the output (default: `resit_components_<source>.xlsx`).
+
+The output has one sheet per level present in QSIS (`L1` … `L4`), with
+one row per (student, unresolved module, component). Columns:
+`Last name, First name, Student ID, Module code, Overall, Component,
+Mark, Can retake?, Capped?`.
+
+* **Mark** is the component mark as a percentage of the component's
+  Range, from the `--source` sheet. A component passes at 40% of its
+  Range.
+* **Can retake?** is `no` if the component is passed on the `--source`
+  sheet, `yes` otherwise.
+* **Capped?** is always decided from the Main-sitting attempt, whatever
+  `--source` is: passed → `n/a`; failed numeric or non-medical absence
+  (`ABS`, `ABSe`) → `yes`; medical absence (`ABSM`, `ABSMe`, `AbsM`) or
+  no main mark → `no`.
+* **Overall** is the module result from the QSIS row, for the chosen leg
+  only: Mark + MarkResult under `--source main`, Resit + ResitResult
+  under `--source supplementary`.
 
 ## Customising the rules
 
