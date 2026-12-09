@@ -1,0 +1,44 @@
+# Confidential student data — xlsx/csv inputs and outputs are never tracked.
+# See CLAUDE.md > Confidentiality.
+*.xlsx
+*.xlsm
+*.xltx
+*.csv
+
+# Word documents (e.g. Level N Overview reports) carry student data too.
+*.docx
+
+# PDF outputs (gender-breakdown etc.) also leak student counts
+# by programme — treat as confidential.
+*.pdf
+
+# Serialised intermediate state
+*.json
+*.log
+*.pkl
+
+# Python build / env artefacts
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.egg-info/
+venv/
+.venv/
+env/
+.env
+
+# macOS / editor cruft
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Local scratch
+tmp/
+scratch/
+*~
+
+# Archived material kept locally but not in git
+archive/
