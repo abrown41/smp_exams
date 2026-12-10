@@ -48,26 +48,29 @@ suite is non-trivial.
 ```
 tests/
   WORKFLOW.md                   this file
-  conftest.py                   shared fixture helpers (make_qsis_row, etc.)
-  fixtures/
-    tiny_qsis.xlsx              a 3-student QSIS with L1..L4 sheets
-    roster_MTH1011_Main.xlsx    a 3-student roster with 4 components
-    roster_MTH1011_Supp.xlsx    the Supp sheet with 1 student present
-    external_PHY.xlsx           a small external-summary workbook
-  test_roster.py                roster.py unit tests
-  test_qsis.py                  qsis.py readers and resit-candidate rules
-  test_external.py              external.py EBN parsing, incl. '48PH'
-  test_populate_qsis.py         integration: run populate_qsis main() on fixtures
-  test_level_summary.py         integration: resits-only, placement exclusion
-  test_resit_components.py      integration: Capped column, Overall column
+  builders.py                   writes synthetic QSIS / roster / external
+                                workbooks into tmp_path
+  conftest.py                   run_cli fixture, sheet_rows / sheet_dicts
+  test_roster.py                roster.py rules (absence codes, 40%, Capped?)
+  test_qsis.py                  qsis.py value + mark grammar, resit candidates
+  test_degree.py                classification, predominance, thresholds
+  test_pathways.py              placement, terminal BSc, programme buckets
+  test_modules_external.py      'L<N> modules' cell format, '48PH' grammar
+  test_readers.py               every workbook reader, incl. junk rows
+  test_populate_qsis.py         integration: populate_qsis main()
+  test_level_summary.py         integration: summaries, resits-only, placement
+  test_resit_components.py      integration: Capped?, Can retake?, Overall
+  test_overview_gender.py       level_overview tables + gender_analysis PDF
 ```
 
-The fixtures should be small xlsx files committed to the repo
-(they are safe because they contain no real data). Build them with
-a one-off script `tests/fixtures/_build_fixtures.py` so they can be
-regenerated deterministically if the roster schema changes; the
-script itself is part of the repo, the generated xlsx files are
-too.
+**Change from the original plan:** fixtures are not committed xlsx
+files. `builders.py` writes each workbook into pytest's `tmp_path` at
+test time, mirroring the real layouts (QSIS: metadata row 1, headers
+row 2, data from row 3; rosters: components from row 6, header row
+40, students from row 41; externals: header row 1, students from row
+4). This keeps `*.xlsx` out of git entirely (no `.gitignore`
+exception needed), keeps each test's data next to its assertions, and
+can't go stale against the builders.
 
 ## Unit-test checklist
 
@@ -165,15 +168,16 @@ an `F` / `ABSMe` row is still promoted.
 
 ## Running tests locally
 
-Once implemented:
-
 ```
 pip install -e '.[test]'
 pytest -q
 ```
 
-Target: full suite under 10 s. The integration tests open xlsx
-fixtures but no real QSIS file, so they should be quick.
+Target: full suite under 10 s (currently about 1.5 s for ~350
+tests). The integration tests build small xlsx files in tmp_path and
+never touch a real QSIS file. Line coverage of `smp_exams/` was 96%
+when the suite landed (measured ad hoc; coverage.py is not yet a
+dependency).
 
 ## CI
 
