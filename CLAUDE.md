@@ -153,7 +153,12 @@ These are non-obvious and have bitten us before:
   MarkResult is `F` or starts with `ABS`, a new external/roster
   number is promoted to the Resit/ResitResult columns rather than
   overwriting the Mark/MarkResult. This is how
-  O'Connor/Kitchen/Murphy etc. get their resit marks in.
+  O'Connor/Kitchen/Murphy etc. get their resit marks in. Two
+  exceptions: no promotion when the incoming mark + result equal the
+  row's own Mark + MarkResult (it's the main sitting again, e.g. on a
+  re-run), and none when the supplementary data has an entry for the
+  (student, module) -- the supplementary fill writes the Resit
+  instead. See `tests/test_shadow_rule.py`.
 * **`--resits-only` filter (`level_summary`)** flags a student as
   a resit candidate per-module: the student must have an F/ABS
   that is either in the current academic year OR still unresolved

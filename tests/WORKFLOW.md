@@ -136,7 +136,8 @@ regression harness:
    spurious "resit" identical to the main sitting (2 rows in the
    real August output).
 
-Agreed behaviour (Andrew, 2026-12-10), options A + B:
+Agreed behaviour (Andrew, 2026-12-10), options A + B. **Implemented**
+in `populate_qsis` with `tests/test_shadow_rule.py`:
 
 * **A.** Do not promote when the incoming mark + result equal the
   row's existing Mark + MarkResult (compare after normalising, so

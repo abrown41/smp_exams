@@ -168,6 +168,7 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
         'mark_already_set': 0, 'resit_filled': 0,
         'resit_not_in_supp': 0, 'resit_already_set': 0,
         'resit_filled_after_fail': 0,
+        'resit_skipped_same_as_main': 0, 'resit_deferred_to_supp': 0,
         'rows_no_module': 0,
     }
 
@@ -226,6 +227,15 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
                 # next -- so fill Resit/ResitResult if they're
                 # still empty. The original MarkResult is left
                 # intact as the audit trail of the main sitting.
+                #
+                # Two exceptions (see tests/test_shadow_rule.py):
+                #  * the incoming mark is the main sitting itself
+                #    (same mark + result as the row already holds),
+                #    e.g. on a re-run, or an external summary that
+                #    still shows the June fail -- nothing new;
+                #  * the supplementary data has an entry for this
+                #    (student, module) -- the real resit, which the
+                #    supplementary fill below writes instead.
                 existing_mr = str(markresult_cell.value or '').strip().upper()
                 new_from_main = main_data.get(key)
                 needs_resit = (existing_mr == 'F'
@@ -242,8 +252,18 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
                         and not isinstance(new_mk, bool)
                     ebn_up = str(new_ebn or '').strip().upper()
                     incoming_is_abs = ebn_up.startswith('ABS')
-                    if (is_numeric or ebn_up in ('P', 'PH', 'F')) \
-                            and not incoming_is_abs:
+                    same_as_main = (
+                        coerce_mark(new_mk) == coerce_mark(mark_cell.value)
+                        and ebn_up == existing_mr)
+                    substantive = ((is_numeric or ebn_up in ('P', 'PH', 'F'))
+                                   and not incoming_is_abs)
+                    if not substantive:
+                        pass
+                    elif same_as_main:
+                        stats['resit_skipped_same_as_main'] += 1
+                    elif key in supp_data:
+                        stats['resit_deferred_to_supp'] += 1
+                    else:
                         resit_cell.value = coerce_mark(new_mk)
                         resitresult_cell.value = new_ebn
                         stats['resit_filled_after_fail'] += 1
@@ -268,8 +288,9 @@ def populate_qsis(qsis_path, main_data, supp_data, output_path):
     print(f"\n=== Overall statistics ===")
     for k in ('rows_seen', 'mark_filled', 'mark_already_set',
               'mark_not_in_main', 'resit_filled', 'resit_filled_after_fail',
+              'resit_skipped_same_as_main', 'resit_deferred_to_supp',
               'resit_already_set', 'resit_not_in_supp', 'rows_no_module'):
-        print(f"  {k:22s}: {stats[k]}")
+        print(f"  {k:26s}: {stats[k]}")
 
     print(f"\n=== Saving to: {output_path} ===")
     wb.save(output_path)
