@@ -126,6 +126,14 @@ cells whose value begins with `ABS` (case-insensitive) are recognised
 as exam-board absent notes: the string lands in MarkResult and the
 Mark cell is set to `NA`.
 
+When a row's existing MarkResult is `F` or an `ABS…` code and a roster
+(`-d`) or external summary (`-x`) supplies a mark for it, that mark is
+treated as the resit and written to Resit/ResitResult instead. This is
+skipped when the incoming mark and result are the same as the row's
+existing Mark/MarkResult, and when a supplementary roster (`-ds`) has
+an entry for the student and module (the supplementary mark is used).
+Re-running `populate_qsis` on its own output therefore changes nothing.
+
 ### 2. Build the per-level summary sheets
 
 Add `L1_summary` … `L4_summary` to the filled QSIS workbook.
