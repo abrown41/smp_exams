@@ -116,6 +116,36 @@ unless noted):
   `89` → `Resit=89`, `ResitResult='P'`).
 * Hand-edits survive a re-run (idempotence).
 
+#### ABS-shadow rule: known fragility and agreed fix
+
+Current outputs from Andrew's real commands are correct, but the rule
+is fragile: it promotes *any* incoming mark on an `F` / `ABS…` row
+into Resit/ResitResult, without checking whether that mark is the
+main-sitting result QSIS already holds. Found 2026-12 with the
+regression harness:
+
+1. Re-running `populate_qsis` on its own output copies every
+   roster-filled `F` mark into Resit (97 rows on the June data).
+2. An August run with `-d rosters` copies June main-sitting marks
+   into Resit, and because the supplementary fill only writes into
+   *empty* Resit cells, the copy blocks the real resit mark.
+3. An external summary that still shows the June fail produces a
+   spurious "resit" identical to the main sitting (2 rows in the
+   real August output).
+
+Agreed behaviour (Andrew, 2026-12-10), options A + B:
+
+* **A.** Do not promote when the incoming mark + result equal the
+  row's existing Mark + MarkResult (compare after normalising, so
+  `35` / `35.0` / `'35'` match).
+* **B.** Supplementary data takes priority: if the (student, module)
+  has a supplementary entry, skip the shadow promotion and let the
+  supplementary fill write Resit/ResitResult.
+
+Tests to write first (they fail before the fix), one per case
+above, plus negative cases showing a genuinely new external mark on
+an `F` / `ABSMe` row is still promoted.
+
 ### `smp_exams/cli/level_summary.py`
 * `--resits-only` includes a student with a current-term F/ABS
   and excludes one whose previously-failed module has since been
