@@ -21,6 +21,9 @@ dependencies = [
     "numpy>=1.22",
 ]
 
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
 [project.scripts]
 populate_qsis    = "smp_exams.cli.populate_qsis:main"
 level_summary    = "smp_exams.cli.level_summary:main"
@@ -31,3 +34,6 @@ resit_components = "smp_exams.cli.resit_components:main"
 [tool.setuptools.packages.find]
 include = ["smp_exams*"]
 exclude = ["external*", "rosters*", "supp*", "tmp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
